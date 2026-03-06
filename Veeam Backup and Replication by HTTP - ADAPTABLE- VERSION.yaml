@@ -1,0 +1,1088 @@
+zabbix_export:
+  version: '6.2'
+  date: '2026-03-06T16:57:25Z'
+  template_groups:
+    -
+      uuid: 7df96b18c230490a9a0a9e2307226338
+      name: Templates
+    -
+      uuid: 217afd021d7e458b9c48e58ae98ca96f
+      name: Templates/Trade
+  templates:
+    -
+      uuid: 1f8ab7da7a1647d9a1d398ffc275508f
+      template: 'Veeam Backup and Replication by HTTP - ADAPTABLE- VERSION'
+      name: 'Veeam Backup and Replication by HTTP - ADAPTABLE- VERSION'
+      description: 'Template para monitoria do ambiente de backup Veeam via API.'
+      groups:
+        -
+          name: Templates
+        -
+          name: Templates/Trade
+      items:
+        -
+          uuid: 7e92a05984bb499fb660889fa207c711
+          name: 'Veeam: Get Jobs'
+          type: SCRIPT
+          key: sc.veeam.backup.jobs
+          delay: 15m
+          history: '0'
+          trends: '0'
+          value_type: TEXT
+          params: |
+            var Veeam = {
+                params: {},
+                token: "",
+            
+                setParams: function (params) {
+                    if (!params.api || !params.user || !params.password) {
+                        throw "Missing parameters";
+                    }
+                    this.params = params;
+                },
+            
+                /* ================= TOKEN ================= */
+            
+                getToken: function () {
+            
+                    var request = new HttpRequest();
+            
+                    request.addHeader("Content-Type: application/x-www-form-urlencoded");
+            
+                    var body =
+                        "grant_type=password" +
+                        "&username=" + encodeURIComponent(this.params.user) +
+                        "&password=" + encodeURIComponent(this.params.password);
+            
+                    var response = request.post(
+                        this.params.api + "/api/oauth2/token",
+                        body
+                    );
+            
+                    if (request.getStatus() != 200) {
+                        throw "Token HTTP " + request.getStatus();
+                    }
+            
+                    this.token = JSON.parse(response).access_token;
+                },
+            
+                /* ================= DATE ================= */
+            
+                isoToUnix: function (dateStr) {
+            
+                    if (!dateStr)
+                        return 0;
+            
+                    var d = new Date(dateStr);
+            
+                    if (isNaN(d.getTime()))
+                        return 0;
+            
+                    return Math.floor(d.getTime() / 1000);
+                },
+            
+                policyToUnix: function (dateStr) {
+            
+                    if (!dateStr || typeof dateStr !== "string")
+                        return 0;
+            
+                    try {
+            
+                        var p = dateStr.split(" ");
+                        if (p.length < 2)
+                            return 0;
+            
+                        var d = p[0].split("/");
+                        var t = p[1].split(":");
+            
+                        var dt = new Date(
+                            parseInt(d[2]),
+                            parseInt(d[1]) - 1,
+                            parseInt(d[0]),
+                            parseInt(t[0]),
+                            parseInt(t[1]),
+                            0
+                        );
+            
+                        return Math.floor(dt.getTime() / 1000);
+            
+                    } catch (e) {
+                        return 0;
+                    }
+                },
+            
+                /* ================= DURATION ================= */
+            
+                durationToSeconds: function (duration) {
+            
+                    if (!duration || typeof duration !== "string")
+                        return 0;
+            
+                    try {
+            
+                        var p = duration.split(":");
+            
+                        if (p.length !== 3)
+                            return 0;
+            
+                        return (
+                            parseInt(p[0]) * 3600 +
+                            parseInt(p[1]) * 60 +
+                            parseInt(p[2])
+                        );
+            
+                    } catch (e) {
+                        return 0;
+                    }
+                },
+            
+                /* ================= JOBS ================= */
+            
+                getJobs: function () {
+            
+                    var request = new HttpRequest();
+            
+                    request.addHeader("Authorization: Bearer " + this.token);
+                    request.addHeader("x-api-version: 1.3-rev0");
+            
+                    var response = request.get(
+                        this.params.api + "/api/v1/jobs/states"
+                    );
+            
+                    if (request.getStatus() != 200) {
+                        throw "Jobs HTTP " + request.getStatus();
+                    }
+            
+                    var json = JSON.parse(response);
+                    var jobs = json.data || [];
+            
+                    var result = [];
+            
+                    for (var i = 0; i < jobs.length; i++) {
+            
+                        var job = jobs[i];
+            
+                        result.push({
+                            status: job.status || "",
+                            lastResult: job.lastResult || "",
+                            name: job.name || "",
+                            description: job.description || "",
+            
+                            lastRun: this.isoToUnix(job.lastRun),
+                            nextRun: this.isoToUnix(job.nextRun),
+                            nextRunPolicy: this.policyToUnix(job.nextRunPolicy),
+            
+                            repositoryName: job.repositoryName || "",
+                            objectsCount: job.objectsCount || 0,
+                            progressPercent: job.progressPercent || 0,
+            
+                            sessionProgress: {
+                                bottleneck:
+                                    job.sessionProgress &&
+                                    job.sessionProgress.bottleneck
+                                        ? job.sessionProgress.bottleneck
+                                        : "",
+            
+                                duration:
+                                    job.sessionProgress &&
+                                    job.sessionProgress.duration
+                                        ? this.durationToSeconds(
+                                            job.sessionProgress.duration
+                                          )
+                                        : 0
+                            },
+            
+                            isStorageSnapshot:
+                                job.isStorageSnapshot === true
+                        });
+                    }
+            
+                    return JSON.stringify(result);
+                }
+            };
+            
+            
+            try {
+            
+                var params = JSON.parse(value);
+            
+                Veeam.setParams(params);
+            
+                Veeam.getToken();
+            
+                return Veeam.getJobs();
+            
+            }
+            catch (error) {
+                throw "Veeam API error: " + error;
+            }
+          timeout: 30s
+          parameters:
+            -
+              name: api
+              value: '{$VEEAM.API.URL}'
+            -
+              name: created_after
+              value: '{$CREATED.AFTER}'
+            -
+              name: password
+              value: '{$VEEAM.PASSWORD}'
+            -
+              name: user
+              value: '{$VEEAM.USER}'
+        -
+          uuid: 6bb30e397aab4bc88b210b7dc06cb071
+          name: 'Veeam: Get Proxies'
+          type: SCRIPT
+          key: sc.veeam.backup.proxies
+          delay: 15m
+          history: '0'
+          trends: '0'
+          value_type: TEXT
+          params: |
+            var Veeam = {
+                params: {},
+                token: "",
+            
+                setParams: function (params) {
+                    if (!params.api || !params.user || !params.password) {
+                        throw "Missing parameters";
+                    }
+                    this.params = params;
+                },
+            
+                getToken: function () {
+            
+                    var request = new HttpRequest();
+            
+                    request.addHeader("Content-Type: application/x-www-form-urlencoded");
+            
+                    var body =
+                        "grant_type=password" +
+                        "&username=" + encodeURIComponent(this.params.user) +
+                        "&password=" + encodeURIComponent(this.params.password);
+            
+                    var response = request.post(
+                        this.params.api + "/api/oauth2/token",
+                        body
+                    );
+            
+                    if (request.getStatus() != 200) {
+                        throw "Token HTTP " + request.getStatus() + ": " + response;
+                    }
+            
+                    var json = JSON.parse(response);
+                    this.token = json.access_token;
+                },
+            
+                getProxies: function () {
+            
+                    var request = new HttpRequest();
+            
+                    request.addHeader("Authorization: Bearer " + this.token);
+                    request.addHeader("x-api-version: 1.3-rev0");
+            
+                    var response = request.get(
+                        this.params.api +
+                        "/api/v1/backupInfrastructure/proxies/states"
+                    );
+            
+                    if (request.getStatus() != 200) {
+                        throw "Proxy HTTP " + request.getStatus() + ": " + response;
+                    }
+            
+                    var json = JSON.parse(response);
+                    var proxies = json.data;
+            
+                    var result = [];
+            
+                    for (var i = 0; i < proxies.length; i++) {
+            
+                        result.push({
+                            name: proxies[i].name,
+                            description: proxies[i].description,
+                            hostName: proxies[i].hostName,
+                            isDisabled: proxies[i].isDisabled,
+                            isOnline: proxies[i].isOnline,
+                            isOutOfDate: proxies[i].isOutOfDate
+                        });
+                    }
+            
+                    return JSON.stringify(result);
+                }
+            };
+            
+            
+            try {
+            
+                var params = JSON.parse(value);
+            
+                Veeam.setParams(params);
+            
+                Veeam.getToken();
+            
+                return Veeam.getProxies();
+            
+            }
+            catch (error) {
+                throw "Veeam API error: " + error;
+            }
+          timeout: 30s
+          parameters:
+            -
+              name: api
+              value: '{$VEEAM.API.URL}'
+            -
+              name: created_after
+              value: '{$CREATED.AFTER}'
+            -
+              name: password
+              value: '{$VEEAM.PASSWORD}'
+            -
+              name: user
+              value: '{$VEEAM.USER}'
+        -
+          uuid: 49912e797b054eff9e5a1f22f240a9c8
+          name: 'Veeam: Get Repositories'
+          type: SCRIPT
+          key: sc.veeam.backup.repositories
+          delay: 15m
+          history: '0'
+          trends: '0'
+          value_type: TEXT
+          params: |
+            var Veeam = {
+                params: {},
+                token: "",
+            
+            
+            
+                setParams: function (params) {
+                    if (!params.api || !params.user || !params.password || !params.version) {
+                        throw "Missing parameters (api, user, password or version)";
+                    }
+                    this.params = params;
+                },
+            
+            
+            
+                // Lê a versão ignorando um possível "v" no começo e converte para número
+                getVersionNum: function (v) {
+                    if (!v || typeof v !== 'string') return 0;
+                    
+                    // Remove o "v" ou "V" do início, caso exista (Ex: "v1.2-rev0" -> "1.2-rev0")
+                    var cleanV = v.replace(/^v/i, '');
+                    
+                    var parts = cleanV.split('-rev');
+                    var rev = parts.length === 2 ? parseInt(parts[1]) : 0; // Se não tiver -rev, assume 0
+                    
+                    var majMin = parts[0].split('.');
+                    var major = majMin.length >= 1 ? parseInt(majMin[0]) : 0;
+                    var minor = majMin.length >= 2 ? parseInt(majMin[1]) : 0;
+                    
+                    // Ex: 1.2-rev0 -> 10200 | 1.2-rev1 -> 10201 | 1.3-rev0 -> 10300
+                    return (major * 10000) + (minor * 100) + rev;
+                },
+            
+            
+            
+                getToken: function () {
+                    var request = new HttpRequest();
+                    request.addHeader("Content-Type: application/x-www-form-urlencoded");
+                    
+                    // A API da Veeam exige que o cabeçalho seja enviado exatamente como parametrizado (ex: "1.2-rev1")
+                    // Aqui limpamos o "v" apenas por precaução, pois o header oficial não usa o "v"
+                    var apiHeaderVersion = this.params.version.replace(/^v/i, '');
+                    request.addHeader("x-api-version: " + apiHeaderVersion);
+            
+            
+            
+                    var body = "grant_type=password&username=" + encodeURIComponent(this.params.user) + 
+                               "&password=" + encodeURIComponent(this.params.password);
+                    
+                    var response = request.post(this.params.api + "/api/oauth2/token", body);
+            
+            
+            
+                    if (request.getStatus() != 200) { 
+                        throw "Token HTTP " + request.getStatus() + ": " + response; 
+                    }
+                    
+                    var json = JSON.parse(response);
+                    this.token = json.access_token;
+                },
+            
+            
+            
+                getRepositories: function () {
+                    var request = new HttpRequest();
+                    request.addHeader("Authorization: Bearer " + this.token);
+                    
+                    var apiHeaderVersion = this.params.version.replace(/^v/i, '');
+                    request.addHeader("x-api-version: " + apiHeaderVersion);
+            
+            
+            
+                    var currentVersion = this.getVersionNum(this.params.version);
+                    
+                    // ROTEAMENTO DE ENDPOINT
+                    var endpoint = "/api/v1/backupInfrastructure/repositories";
+                    
+                    // Se a versão for 1.2-rev1 (10201) ou superior (ex: 1.3-rev0 que é 10300)
+                    if (currentVersion >= 10201) {
+                        endpoint = "/api/v1/backupInfrastructure/repositories/states";
+                    }
+            
+            
+            
+                    var response = request.get(this.params.api + endpoint);
+                    if (request.getStatus() != 200) { 
+                        throw "Repo HTTP " + request.getStatus() + ": " + response; 
+                    }
+            
+            
+            
+                    var json = JSON.parse(response);
+                    var repos = json.data || [];
+                    var result = [];
+            
+            
+            
+                    for (var i = 0; i < repos.length; i++) {
+                        var item = repos[i];
+                        
+                        // Lógica de Status: rev1+ tem o isOnline explícito. Para rev0, assumimos 1 (Online)
+                        var statusValue = 1; 
+                        if (currentVersion >= 10201) {
+                            statusValue = (item.isOnline === true) ? 1 : 0;
+                        }
+            
+            
+            
+                        result.push({
+                            type: item.type || "",
+                            id: item.id || "",
+                            name: item.name || "",
+                            description: item.description || "",
+                            hostId: item.hostId || "",
+                            hostName: item.hostName || "",
+                            path: item.path || "",
+                            
+                            // Métricas de espaço (só virão preenchidas se currentVersion >= 10201)
+                            capacityGB: item.capacityGB || 0,
+                            freeGB: item.freeGB || 0,
+                            usedSpaceGB: item.usedSpaceGB || 0,
+                            
+                            isOnline: statusValue
+                        });
+                    }
+            
+            
+            
+                    return JSON.stringify(result);
+                }
+            };
+            
+            
+            
+            try {
+                var params = JSON.parse(value);
+                Veeam.setParams(params);
+                Veeam.getToken();
+                return Veeam.getRepositories();
+            } catch (error) {
+                throw "Veeam API error: " + error;
+            }
+          timeout: 30s
+          parameters:
+            -
+              name: api
+              value: '{$VEEAM.API.URL}'
+            -
+              name: created_after
+              value: '{$CREATED.AFTER}'
+            -
+              name: password
+              value: '{$VEEAM.PASSWORD}'
+            -
+              name: user
+              value: '{$VEEAM.USER}'
+            -
+              name: version
+              value: '{$VEEAM.API.VERSION}'
+      discovery_rules:
+        -
+          uuid: 57fbb2c3e4f9462c81f14cb80fd6e517
+          name: 'Veeam: Discovery Jobs'
+          type: DEPENDENT
+          key: id.veeam.backup.jobs
+          delay: '0'
+          lifetime: '0'
+          item_prototypes:
+            -
+              uuid: 61c8676afa4848ec9ed24e8708ca4f5e
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Duração'
+              type: DEPENDENT
+              key: 'id.job_duration["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: s
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].sessionProgress.duration.first()'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+            -
+              uuid: 1631e6dac94c4338bba5eead4f84ade7
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Status da última execução'
+              type: DEPENDENT
+              key: 'id.job_last_result["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              valuemap:
+                name: 'Job Last Run Status'
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].lastResult.first()'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - Success
+                    - '1'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - None
+                    - '2'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - Warning
+                    - '3'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - Failed
+                    - '0'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+              trigger_prototypes:
+                -
+                  uuid: 59016ea9380447d99b689f17c8117b5d
+                  expression: 'last(/Veeam Backup and Replication by HTTP - ADAPTABLE- VERSION/id.job_last_result["{#VEEAM.JOB.NAME}"])=0'
+                  name: 'Veeam: Job "{#VEEAM.JOB.NAME}" (Repo "{#VEEAM.JOB.REPO}") falhou na última execução'
+                  opdata: '{ITEM.LASTVALUE1}'
+                  priority: HIGH
+            -
+              uuid: 229b2b1c91144a948e84d09e743f80cb
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Última execução'
+              type: DEPENDENT
+              key: 'id.job_last_run["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: unixtime
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].lastRun.first()'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+            -
+              uuid: 70dd241af884420bba848319870ca41a
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Próxima execução de policy'
+              type: DEPENDENT
+              key: 'id.job_next_policy_run["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: unixtime
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].nextRunPolicy.first()'
+                  error_handler: DISCARD_VALUE
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+            -
+              uuid: 8dcea9e6b266462ab6ca4fba28c9b85c
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Próxima execução'
+              type: DEPENDENT
+              key: 'id.job_next_run["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: unixtime
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].nextRun.first()'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+            -
+              uuid: 5ad226e1500643a28fec010b8a32c0c6
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Objetos'
+              type: DEPENDENT
+              key: 'id.job_objects_count["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].objectsCount.first()'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+            -
+              uuid: 5f5907fb5a76439186791dc433aa2f77
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Progresso %'
+              type: DEPENDENT
+              key: 'id.job_progress_percent["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: '%'
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].progressPercent.first()'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+            -
+              uuid: 3ff53d67ff7447848ed381ed8c8ae584
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Snapshot State'
+              type: DEPENDENT
+              key: 'id.job_snapshot_state["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              valuemap:
+                name: State
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].isStorageSnapshot.first()'
+                -
+                  type: REGEX
+                  parameters:
+                    - 'true'
+                    - '1'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+            -
+              uuid: c2a76ee8bff4461c89cdb22ed487def0
+              name: 'Veeam: Job "{#VEEAM.JOB.NAME}" - Status atual'
+              type: DEPENDENT
+              key: 'id.job_status["{#VEEAM.JOB.NAME}"]'
+              delay: '0'
+              history: 31d
+              valuemap:
+                name: 'Job Status'
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.JOB.NAME}")].status.first()'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - enabled
+                    - '1'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - starting
+                    - '2'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - running
+                    - '3'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - inactive
+                    - '4'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - disabled
+                    - '5'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - stopping
+                    - '6'
+                -
+                  type: STR_REPLACE
+                  parameters:
+                    - stopped
+                    - '0'
+              master_item:
+                key: sc.veeam.backup.jobs
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.JOB.DESC}'
+                -
+                  tag: Repositório
+                  value: '{#VEEAM.JOB.REPO}'
+          master_item:
+            key: sc.veeam.backup.jobs
+          lld_macro_paths:
+            -
+              lld_macro: '{#VEEAM.JOB.NAME}'
+              path: $..name.first()
+            -
+              lld_macro: '{#VEEAM.JOB.DESC}'
+              path: $..description.first()
+            -
+              lld_macro: '{#VEEAM.JOB.REPO}'
+              path: $..repositoryName.first()
+        -
+          uuid: 6c0ad5992aca4e3e901b0e3b32a5da2c
+          name: 'Veeam: Discovery Proxies'
+          type: DEPENDENT
+          key: id.veeam.backup.proxies
+          delay: '0'
+          lifetime: '0'
+          item_prototypes:
+            -
+              uuid: 5f556dec6a2540cbbe39f464d28ca72b
+              name: 'Veeam: Proxy "{#VEEAM.PROXY.NAME}" - State'
+              type: DEPENDENT
+              key: 'id.proxy_state["{#VEEAM.PROXY.NAME}"]'
+              delay: '0'
+              history: 31d
+              valuemap:
+                name: State
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.hostName == "{#VEEAM.PROXY.NAME}")].isDisabled.first()'
+                -
+                  type: REGEX
+                  parameters:
+                    - 'true'
+                    - '1'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: sc.veeam.backup.proxies
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.PROXY.DESC}'
+              trigger_prototypes:
+                -
+                  uuid: ef1a690cdfc24789870ceaf335e01dba
+                  expression: 'sum(/Veeam Backup and Replication by HTTP - ADAPTABLE- VERSION/id.proxy_state["{#VEEAM.PROXY.NAME}"],#3)=0'
+                  name: 'Veeam: Proxy "{#VEEAM.PROXY.NAME}" está desabilitado.'
+                  opdata: '{ITEM.LASTVALUE1}'
+                  priority: HIGH
+            -
+              uuid: b3afd6a9ca7547df819f85c3465fae99
+              name: 'Veeam: Proxy "{#VEEAM.PROXY.NAME}" - Status'
+              type: DEPENDENT
+              key: 'id.proxy_status["{#VEEAM.PROXY.NAME}"]'
+              delay: '0'
+              history: 31d
+              valuemap:
+                name: Status
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.hostName == "{#VEEAM.PROXY.NAME}")].isOnline.first()'
+                -
+                  type: REGEX
+                  parameters:
+                    - 'true'
+                    - '1'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: sc.veeam.backup.proxies
+              tags:
+                -
+                  tag: Descrição
+                  value: '{#VEEAM.PROXY.DESC}'
+              trigger_prototypes:
+                -
+                  uuid: 7a69f7f7824d4c05947c187402f6a6e9
+                  expression: 'sum(/Veeam Backup and Replication by HTTP - ADAPTABLE- VERSION/id.proxy_status["{#VEEAM.PROXY.NAME}"],#3)=0'
+                  name: 'Veeam: Proxy "{#VEEAM.PROXY.NAME}" está offline.'
+                  opdata: '{ITEM.LASTVALUE1}'
+                  priority: HIGH
+          master_item:
+            key: sc.veeam.backup.proxies
+          lld_macro_paths:
+            -
+              lld_macro: '{#VEEAM.PROXY.DESC}'
+              path: $..description.first()
+            -
+              lld_macro: '{#VEEAM.PROXY.NAME}'
+              path: $..hostName.first()
+        -
+          uuid: 2daa69b9109844739f3d16bcafcd0bde
+          name: 'Veeam: Discovery Repositories'
+          type: DEPENDENT
+          key: id.veeam.backup.repositories
+          delay: '0'
+          lifetime: '0'
+          item_prototypes:
+            -
+              uuid: b5016797f5f04d2fac0c5fb3622406ff
+              name: 'Veeam: Repositório "{#VEEAM.REPO.NAME}" - Espaço utilizado %'
+              type: CALCULATED
+              key: 'ic.repo_usedspace_percent["{#VEEAM.REPO.NAME}"]'
+              delay: 3m
+              history: 31d
+              value_type: FLOAT
+              units: '%'
+              params: |
+                ((
+                last(//id.repo_capacity["{#VEEAM.REPO.NAME}"]) - last(//id.repo_free["{#VEEAM.REPO.NAME}"])
+                )
+                / last(//id.repo_capacity["{#VEEAM.REPO.NAME}"]))*100
+              trigger_prototypes:
+                -
+                  uuid: 5b8dbf2b3bc7429c9071610095aaae55
+                  expression: 'min(/Veeam Backup and Replication by HTTP - ADAPTABLE- VERSION/ic.repo_usedspace_percent["{#VEEAM.REPO.NAME}"],#3)>{$REPO.HIGH}'
+                  name: 'Veeam: Repositório "{#VEEAM.REPO.NAME}" com espaço utilizado acima de "{$REPO.HIGH}%" (atual: {ITEM.LASTVALUE1})'
+                  opdata: '{ITEM.LASTVALUE1}'
+                  priority: HIGH
+            -
+              uuid: e48084a30a714c988f8e3c5ecbc507af
+              name: 'Veeam: Repositório "{#VEEAM.REPO.NAME}" - Capacidade'
+              type: DEPENDENT
+              key: 'id.repo_capacity["{#VEEAM.REPO.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: G
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.REPO.NAME}")].capacityGB.first()'
+              master_item:
+                key: sc.veeam.backup.repositories
+            -
+              uuid: ec1f2bb79fca41fca8a6121f4c6c4775
+              name: 'Veeam: Repositório "{#VEEAM.REPO.NAME}" - Espaço livre'
+              type: DEPENDENT
+              key: 'id.repo_free["{#VEEAM.REPO.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: G
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.REPO.NAME}")].freeGB.first()'
+              master_item:
+                key: sc.veeam.backup.repositories
+            -
+              uuid: 1e476d774fbe4edbadc80bcf22c76498
+              name: 'Veeam: Repositório "{#VEEAM.REPO.NAME}" - Status'
+              type: DEPENDENT
+              key: 'id.repo_status["{#VEEAM.REPO.NAME}"]'
+              delay: '0'
+              history: 31d
+              valuemap:
+                name: Status
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.REPO.NAME}")].isOnline.first()'
+                -
+                  type: REGEX
+                  parameters:
+                    - 'true'
+                    - '1'
+                  error_handler: CUSTOM_VALUE
+                  error_handler_params: '0'
+              master_item:
+                key: sc.veeam.backup.repositories
+              trigger_prototypes:
+                -
+                  uuid: 889f0e9626984d8097ebe1c1600eb93f
+                  expression: 'sum(/Veeam Backup and Replication by HTTP - ADAPTABLE- VERSION/id.repo_status["{#VEEAM.REPO.NAME}"],#3)=0'
+                  name: 'Veeam: Repositório "{#VEEAM.REPO.NAME}" está offline.'
+                  opdata: '{ITEM.LASTVALUE1}'
+                  priority: HIGH
+            -
+              uuid: f352f4b1e40b4fa8b526f56ab757f671
+              name: 'Veeam: Repositório "{#VEEAM.REPO.NAME}" - Espaço utilizado'
+              type: DEPENDENT
+              key: 'id.repo_usedspace["{#VEEAM.REPO.NAME}"]'
+              delay: '0'
+              history: 31d
+              value_type: FLOAT
+              units: G
+              preprocessing:
+                -
+                  type: JSONPATH
+                  parameters:
+                    - '$..[?(@.name == "{#VEEAM.REPO.NAME}")].usedSpaceGB.first()'
+              master_item:
+                key: sc.veeam.backup.repositories
+          master_item:
+            key: sc.veeam.backup.repositories
+          lld_macro_paths:
+            -
+              lld_macro: '{#VEEAM.REPO.NAME}'
+              path: $..name.first()
+      macros:
+        -
+          macro: '{$CREATED.AFTER}'
+          value: '7'
+        -
+          macro: '{$REPO.HIGH}'
+          value: '90'
+        -
+          macro: '{$VEEAM.API.URL}'
+          value: 'https://<ip_do_host_da_api>:9419'
+          description: 'Exemplo: https://192.168.200.6:9419'
+        -
+          macro: '{$VEEAM.API.VERSION}'
+          value: version
+        -
+          macro: '{$VEEAM.PASSWORD}'
+          value: '<senha_api>'
+        -
+          macro: '{$VEEAM.USER}'
+          value: '<user_api>'
+      valuemaps:
+        -
+          uuid: e67b186eb47a48c193b1ce47948293cb
+          name: 'Job Last Run Status'
+          mappings:
+            -
+              value: '1'
+              newvalue: Success
+            -
+              value: '2'
+              newvalue: None
+            -
+              value: '3'
+              newvalue: Warning
+            -
+              value: '0'
+              newvalue: Failed
+        -
+          uuid: ee2d58c72fe042b0b86554907dc34814
+          name: 'Job Status'
+          mappings:
+            -
+              value: '1'
+              newvalue: enabled
+            -
+              value: '2'
+              newvalue: starting
+            -
+              value: '3'
+              newvalue: running
+            -
+              value: '4'
+              newvalue: inactive
+            -
+              value: '5'
+              newvalue: disabled
+            -
+              value: '6'
+              newvalue: stopping
+            -
+              value: '0'
+              newvalue: stopped
+        -
+          uuid: 2b247c940d7045209e3efd6ab11fafac
+          name: State
+          mappings:
+            -
+              value: '1'
+              newvalue: Enable
+            -
+              value: '0'
+              newvalue: Disable
+        -
+          uuid: e3ea1294016a4991bf4315b6bb1be0b1
+          name: Status
+          mappings:
+            -
+              value: '1'
+              newvalue: Up
+            -
+              value: '0'
+              newvalue: Down
