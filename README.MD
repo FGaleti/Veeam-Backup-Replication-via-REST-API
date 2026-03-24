@@ -2,7 +2,7 @@
 
 Este é um template Zabbix de alto desempenho projetado para monitorar a infraestrutura do **Veeam Backup & Replication** utilizando a sua REST API nativa (port 9419). 
 
-O grande diferencial deste template é o seu **Roteamento Dinâmico de API**. Ele ajusta automaticamente os endpoints consultados com base na versão da API informada (suportando nativamente as transições entre `v1.2-rev0`, `1.2-rev1` e `1.3-rev0`), garantindo a coleta de métricas de espaço e status sem quebrar a monitoria durante atualizações do servidor Veeam.
+Este template foi construído e otimizado para funcionar **exclusivamente com a versão `v1.3-rev0` da API**, garantindo a coleta de métricas de espaço e status de forma estável e precisa para ambientes rodando o Veeam v13.
 
 ## ✨ Funcionalidades (Low-Level Discovery - LLD)
 
@@ -15,7 +15,7 @@ O template utiliza descoberta automática para mapear e monitorar três pilares 
 ## 📋 Pré-requisitos
 
 * **Zabbix Server:** Versão 6.2 ou superior (devido à estrutura YAML e uso nativo do Item Type SCRIPT / JavaScript).
-* **Veeam Data Platform:** Versão 12 ou superior com o serviço REST API habilitado.
+* **Veeam Data Platform:** Exclusivo para **Versão 13** com o serviço REST API habilitado.
 * **Rede:** O Zabbix Server/Proxy deve ter acesso à porta `9419` do servidor Veeam.
 * **Credenciais:** Um usuário no Veeam com permissões de leitura (Viewer) via API.
 
@@ -34,7 +34,7 @@ Para que os scripts JavaScript consigam autenticar e extrair os dados, configure
 | Macro | Valor Padrão | Descrição |
 | :--- | :--- | :--- |
 | `{$VEEAM.API.URL}` | `https://<ip>:9419` | URL base da API do Veeam (inclua `https://` e a porta). |
-| `{$VEEAM.API.VERSION}` | `version` | Versão da API a ser utilizada (Ex: `1.2-rev0`, `1.2-rev1`, `1.3-rev0`). |
+| `{$VEEAM.API.VERSION}` | `v1.3-rev0` | Versão da API a ser utilizada (Obrigatório o uso exato de `v1.3-rev0`). |
 | `{$VEEAM.USER}` | `<user_api>` | Usuário com permissão de leitura no Veeam. |
 | `{$VEEAM.PASSWORD}` | `<senha_api>` | Senha do usuário. |
 | `{$REPO.HIGH}` | `90` | Porcentagem (0-100) para acionar o alerta de repositório cheio. |
@@ -50,4 +50,4 @@ Este template foi projetado para gerar alertas críticos proativamente:
 
 ## 🤝 Contribuição
 
-Contribuições, issues e pull requests são sempre bem-vindos! Se você encontrar alguma incompatibilidade com versões mais recentes da API do Veeam, sinta-se à vontade para abrir uma issue relatando o comportamento.
+Contribuições, issues e pull requests são sempre bem-vindos! Se você encontrar algum bug ou melhoria para essa versão específica da API, sinta-se à vontade para abrir uma issue.
