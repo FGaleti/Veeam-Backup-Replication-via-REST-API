@@ -7,7 +7,7 @@ zabbix_export:
       name: Templates
     -
       uuid: 217afd021d7e458b9c48e58ae98ca96f
-      name: Templates/Trade
+      name: Templates
   templates:
     -
       uuid: 4237e4e0dc13471eb65b88bd6f992e57
@@ -18,7 +18,7 @@ zabbix_export:
         -
           name: Templates
         -
-          name: Templates/Trade
+          name: Templates
       items:
         -
           uuid: 71d506825f96495cb875d4c074629040
